@@ -31,6 +31,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run host-side tests (hotkeys + protobufs)
+        run: |
+          ./tools/test_hotkeys.sh
+          ./tools/test_protos.sh
+
       - name: Restore TLS private key from repository secret
         env:
           STADIA_PRIVKEY_B64: ${{ secrets.STADIA_PRIVKEY_B64 }}

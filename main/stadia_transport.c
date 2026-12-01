@@ -6,6 +6,7 @@
 #include "ota_updater.h"
 #include "usb_gamepad.h"
 #include "usb_audio.h"
+#include "hotkey_logic.h"
 
 #include <errno.h>
 #include <math.h>
@@ -170,12 +171,9 @@ typedef struct {
     uint16_t    haptic_strength;
     int64_t     haptic_next_us;
 
+    hotkey_gesture_t hotkey;
     int64_t     combo_start_us;
     uint32_t    combo_active;
-    uint32_t    prev_btn;
-    int64_t     asst_down_us;
-    bool        asst_chord_used;
-    bool        both_down;
 } stadia_player_t;
 
 /* Shared mbedTLS config/cert/RNG */
@@ -208,6 +206,13 @@ static uint32_t g_mic_rx_bytes;
 static uint8_t  g_audio_tx_buf[512];
 
 static void haptic_start(stadia_player_t *P, int pulses, uint16_t strength);
+
+static void hotkey_toggle_mic_mute(stadia_player_t *P) {
+    bool muted = !usb_audio_is_mic_muted();
+    usb_audio_set_mic_muted(muted);
+    ESP_LOGI(TAG, "Mic %s", muted ? "MUTED" : "UNMUTED");
+    haptic_start(P, muted ? 1 : 2, muted ? 0x6000 : 0x9000);
+}
 
 bool stadia_transport_is_slot_ready(int slot) {
     if (slot < 0 || slot >= STADIA_MAX_PLAYERS) return false;
@@ -1441,6 +1446,9 @@ static void pump_dtls(dtls_link_t *L) {
             P->start_game_sent = false;
             P->focus_game_sent = false;
             P->last_set = false;
+            hotkey_gesture_clear(&P->hotkey);
+            P->combo_active = 0;
+            P->combo_start_us = 0;
             P->battery_pct = -1;
             P->batt_warn_15 = false;
             P->batt_warn_5 = false;
@@ -1613,6 +1621,9 @@ static void stadia_transport_task(void *arg) {
                 P->start_game_sent = false;
                 P->focus_game_sent = false;
                 P->last_set = false;
+                hotkey_gesture_clear(&P->hotkey);
+                P->combo_active = 0;
+                P->combo_start_us = 0;
                 P->battery_pct = -1;
                 P->batt_warn_15 = false;
                 P->batt_warn_5 = false;
@@ -1704,76 +1715,40 @@ static void stadia_transport_task(void *arg) {
             }
 
             /* Controller hotkeys & mode switching (per player) */
-            const uint32_t btn_up     = (1u << 0);
-            const uint32_t btn_down   = (1u << 1);
-            const uint32_t btn_left   = (1u << 2);
-            const uint32_t btn_right  = (1u << 3);
-            const uint32_t btn_opt    = (1u << 5);
-            const uint32_t btn_l1     = (1u << 8);
-            const uint32_t btn_r1     = (1u << 9);
-            const uint32_t btn_asst   = (1u << 10);
-            const uint32_t btn_cap    = (1u << 11);
-            const uint32_t btn_a      = (1u << 12);
-            const uint32_t btn_b      = (1u << 13);
-            const uint32_t btn_x      = (1u << 14);
-            const uint32_t btn_y      = (1u << 15);
-            const uint32_t hold_mask  = btn_a | btn_b | btn_x | btn_y | btn_l1 | btn_r1 | btn_opt;
-            const uint32_t combo_base   = btn_asst | btn_cap;
-            const uint32_t combo_stadia = combo_base | btn_a;
-            const uint32_t combo_xinput = combo_base | btn_x;
-            const uint32_t combo_ds4    = combo_base | btn_l1;
-            const uint32_t combo_switch = combo_base | btn_r1;
-            const uint32_t combo_ps3    = combo_base | btn_opt;
-            const uint32_t combo_ota    = combo_base | btn_b;
-            const uint32_t combo_boot   = combo_base | btn_y;
-
             uint32_t cur = P->last_set ? P->last_buttons : 0;
-            uint32_t rising = cur & ~P->prev_btn;
+            uint32_t rising = cur & ~P->hotkey.prev_buttons;
+            hotkey_gesture_event_t gesture = hotkey_gesture_update(&P->hotkey, cur, now);
 
-            if (cur & btn_asst) {
-                if (!(P->prev_btn & btn_asst)) {
-                    P->asst_down_us = now;
-                    P->asst_chord_used = false;
-                    P->both_down = false;
+            usb_gamepad_mode_t cur_mode = usb_gamepad_get_mode();
+            if (gesture == HOTKEY_GESTURE_ASSISTANT_TAP) {
+                if (cur_mode == USB_GAMEPAD_MODE_XINPUT || cur_mode == USB_GAMEPAD_MODE_DS4) {
+                    hotkey_toggle_mic_mute(P);
                 }
-                if (cur & btn_cap) P->both_down = true;
-                if (cur & ~(btn_asst | btn_cap)) P->asst_chord_used = true;
-            } else if (P->prev_btn & btn_asst) {
-                usb_gamepad_mode_t cur_mode = usb_gamepad_get_mode();
-                bool allow_mute = P->both_down || (cur_mode == USB_GAMEPAD_MODE_XINPUT || cur_mode == USB_GAMEPAD_MODE_DS4);
-                if (allow_mute && !P->asst_chord_used && (now - P->asst_down_us) < 600000) {
-                    bool muted = !usb_audio_is_mic_muted();
-                    usb_audio_set_mic_muted(muted);
-                    ESP_LOGI(TAG, "Mic %s", muted ? "MUTED" : "UNMUTED");
-                    haptic_start(P, muted ? 1 : 2, muted ? 0x6000 : 0x9000);
-                }
-                P->both_down = false;
-                P->asst_chord_used = false;
+            } else if (gesture == HOTKEY_GESTURE_ASSISTANT_CAP_TAP) {
+                hotkey_toggle_mic_mute(P);
             }
 
-            if ((cur & combo_base) == combo_base) {
-                if (rising & (btn_up | btn_down)) {
+            if ((cur & HOTKEY_BASE_MASK) == HOTKEY_BASE_MASK) {
+                if (rising & (HOTKEY_BTN_UP | HOTKEY_BTN_DOWN)) {
                     static const uint16_t k_gains[] = { 256, 384, 512, 640 };
                     uint16_t g = stadia_opus_get_mic_gain_q8();
                     int idx = 0;
                     for (int i = 0; i < 4; i++) {
                         if (g >= k_gains[i]) idx = i;
                     }
-                    if ((rising & btn_up) && idx < 3) idx++;
-                    else if ((rising & btn_down) && idx > 0) idx--;
+                    if ((rising & HOTKEY_BTN_UP) && idx < 3) idx++;
+                    else if ((rising & HOTKEY_BTN_DOWN) && idx > 0) idx--;
                     stadia_opus_set_mic_gain_q8(k_gains[idx]);
                     ESP_LOGI(TAG, "Mic gain -> %u.%ux", k_gains[idx] / 256u, ((k_gains[idx] % 256u) * 10u) / 256u);
                     haptic_start(P, idx + 1, 0x7000);
-                    P->asst_chord_used = true;
-                } else if (rising & btn_right) {
+                } else if (rising & HOTKEY_BTN_RIGHT) {
                     static const uint16_t k_dz[] = { 0, 1310, 2621 };
                     uint16_t dz = usb_gamepad_get_deadzone();
                     int idx = (dz == 0) ? 1 : (dz <= 1310 ? 2 : 0);
                     usb_gamepad_set_deadzone(k_dz[idx]);
                     ESP_LOGI(TAG, "Stick deadzone -> %u%%", (unsigned)(idx * 4));
                     haptic_start(P, idx + 1, 0x7000);
-                    P->asst_chord_used = true;
-                } else if (rising & btn_left) {
+                } else if (rising & HOTKEY_BTN_LEFT) {
                     if (P->battery_pct < 0) {
                         ESP_LOGI(TAG, "[P%d] Battery check: unknown (waiting for controller gauge)", slot + 1);
                         haptic_start(P, 1, 0x3500);
@@ -1784,29 +1759,16 @@ static void stadia_transport_task(void *arg) {
                         ESP_LOGI(TAG, "[P%d] Battery check: %d%% (%d pulses)", slot + 1, P->battery_pct, pulses);
                         haptic_start(P, pulses, 0x8000);
                     }
-                    P->asst_chord_used = true;
                 }
             }
 
-            uint32_t matched = 0;
-            if ((cur & combo_base) == combo_base) {
-                uint32_t hold = cur & hold_mask;
-                if (hold == btn_a)        matched = combo_stadia;
-                else if (hold == btn_x)   matched = combo_xinput;
-                else if (hold == btn_l1)  matched = combo_ds4;
-                else if (hold == btn_r1)  matched = combo_switch;
-                else if (hold == btn_opt) matched = combo_ps3;
-                else if (hold == btn_b)   matched = combo_ota;
-                else if (hold == btn_y)   matched = combo_boot;
-            }
-
+            uint32_t matched = hotkey_match_hold(cur);
             if (matched != 0) {
-                P->asst_chord_used = true;
                 if (P->combo_active != matched) {
                     P->combo_active = matched;
                     P->combo_start_us = now;
-                } else if ((now - P->combo_start_us) >= 2000000) {
-                    if (matched == combo_ota) {
+                } else if ((now - P->combo_start_us) >= HOTKEY_HOLD_US) {
+                    if (matched == HOTKEY_COMBO_OTA) {
                         if (!ota_updater_schedule_sta_ota()) {
                             ESP_LOGW(TAG, "Auto-OTA combo ignored: configure Home Wi-Fi at http://192.168.4.1 first");
                             haptic_start(P, 1, 0x3500);
@@ -1821,7 +1783,7 @@ static void stadia_transport_task(void *arg) {
                             }
                             ota_updater_reboot_clean(false);
                         }
-                    } else if (matched == combo_boot) {
+                    } else if (matched == HOTKEY_COMBO_BOOTLOADER) {
                         ESP_LOGI(TAG, "Bootloader combo triggered -> entering USB ROM Download Mode");
                         for (int p = 0; p < 4; p++) {
                             if (P->game.handshake_done) send_game_rumble(P, 0xA000, 0xA000);
@@ -1833,10 +1795,10 @@ static void stadia_transport_task(void *arg) {
                     } else {
                         usb_gamepad_mode_t target = USB_GAMEPAD_MODE_STADIA_HID;
                         int pulses = 1;
-                        if (matched == combo_xinput)      { target = USB_GAMEPAD_MODE_XINPUT;     pulses = 2; }
-                        else if (matched == combo_ds4)    { target = USB_GAMEPAD_MODE_DS4;        pulses = 2; }
-                        else if (matched == combo_switch) { target = USB_GAMEPAD_MODE_SWITCH_PRO; pulses = 3; }
-                        else if (matched == combo_ps3)    { target = USB_GAMEPAD_MODE_PS3;        pulses = 4; }
+                        if (matched == HOTKEY_COMBO_XINPUT)      { target = USB_GAMEPAD_MODE_XINPUT;     pulses = 2; }
+                        else if (matched == HOTKEY_COMBO_DS4)    { target = USB_GAMEPAD_MODE_DS4;        pulses = 2; }
+                        else if (matched == HOTKEY_COMBO_SWITCH_PRO) { target = USB_GAMEPAD_MODE_SWITCH_PRO; pulses = 3; }
+                        else if (matched == HOTKEY_COMBO_PS3)    { target = USB_GAMEPAD_MODE_PS3;        pulses = 4; }
                         ESP_LOGI(TAG, "[P%d] Mode combo triggered -> switching USB mode to %s",
                                  slot + 1, usb_gamepad_mode_name(target));
                         (void)usb_gamepad_save_mode(target);
@@ -1854,7 +1816,6 @@ static void stadia_transport_task(void *arg) {
                 P->combo_start_us = 0;
             }
 
-            P->prev_btn = cur;
             if (P->rpc_ready) any_ready = true;
             if (P->battery_pct >= 0 && P->battery_pct <= 15) any_low_batt = true;
             if (P->combo_active != 0) any_combo_held = true;
