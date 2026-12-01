@@ -22,7 +22,7 @@ exposes your Stadia Controller over USB-C as a **Stadia Wireless Adapter**
   - Connect **up to 4 Wi-Fi Stadia Controllers to a single ESP32-S3 dongle**!
   - Configurable at `http://192.168.4.1` (**Gamepad & Audio → Players: `1..4`**).
   - **`1 Player` (Default):** 1 Gamepad + full-duplex 48 kHz UAC1 USB Audio across all 5 USB controller modes.
-  - **`2–4 Players` (Experimental Co-Op):** Dedicates all 4 ESP32-S3 hardware USB-OTG IN endpoints (`EP1..EP4`) and 4 dual-port DTLS 1.2 + SCTP transport pairs (`UDP 50000..50014`) to expose **2, 3, or 4 independent XInput (Xbox 360) or Stadia HID gamepads** with independent per-player rumble and battery reporting over a single USB port (disables UAC1 USB audio while `>1` player is active).
+  - **`2–4 Players` (Experimental Co-Op):** Uses 4 dual-port DTLS 1.2 + SCTP transport pairs (`UDP 50000..50014`) to expose **2, 3, or 4 independent XInput (Xbox 360) or Stadia HID gamepads** with independent per-player rumble and battery reporting over a single USB port (disables UAC1 USB audio while `>1` player is active). XInput uses one vendor interface/endpoint pair per player; Stadia HID (`v1.8.10`) uses a **single HID interface with per-player report IDs** so all four pads enumerate reliably on Steam Deck/Linux without exhausting ESP32-S3 USB endpoints.
 - **On-Board BLE Auto-Provisioning (Zero Phone/PC App Needed):**
   - Put any Wi-Fi Stadia Controller into orange-blink setup mode near the dongle and the ESP32-S3 automatically pairs it over Bluetooth LE (`0xFE2C` Fast Pair → `0xFEA0` RSA-2048 encrypted credentials). BLE scanning pauses completely while a controller is connected over Wi-Fi so there is zero gaming/audio jitter.
 - **Web Dashboard + Live Visualizer + Over-the-Air (OTA) Firmware Updates (`http://192.168.4.1`):**
@@ -57,7 +57,7 @@ exposes your Stadia Controller over USB-C as a **Stadia Wireless Adapter**
 
 All settings (USB mode, mic gain, stick deadzone, and last known battery level) persist across reboots in NVS flash.
 
-Chords are latched for the whole Assistant press: releasing the third button a moment before Assistant no longer falls through to mic mute. Assistant + Capture by itself is still the two-button mute toggle; mode changes require the documented third button held for 2 s.
+**`v1.8.10` fix:** chords are latched for the whole Assistant press, so releasing the third button a moment before Assistant no longer falls through to mic mute. Assistant + Capture by itself is still the two-button mute toggle; mode changes require the documented third button held for 2 s.
 
 ## Status LED (XIAO Orange User LED)
 
@@ -115,7 +115,7 @@ Open the **[Stadia Wireless Adapter Web Flasher](https://erikb-lab.github.io/sta
 
 ### Manual Download (`esptool` CLI)
 
-Download `stadiacast-esp32-v1.8.9-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
+Download `stadiacast-esp32-v1.8.10-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
 [GitHub Releases](https://github.com/erikb-lab/stadiacast-esp32/releases) page.
 
 ### Step 1: Enter Bootloader Mode
@@ -132,7 +132,7 @@ No software install required (requires Chrome, Edge, or Brave):
 
 1. Open [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/) or [ESP Web Tool](https://esp.huhn.me/).
 2. Click **Connect** and select the **USB JTAG/serial debug unit** (`COMx` / `usbmodem` / `ttyACM0`).
-3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.9-merged.bin`, and click **Program**.
+3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.10-merged.bin`, and click **Program**.
 4. When complete, tap **`R` (RESET)** or unplug and replug the XIAO ESP32-S3.
 
 ### Option B: Flash with `esptool` (CLI)
@@ -152,7 +152,7 @@ pip install esptool
 python -m esptool --chip esp32s3 --port COM5 --baud 460800 `
   --before default_reset --after hard_reset write_flash `
   --flash_mode dio --flash_freq 80m --flash_size 8MB `
-  0x0 stadiacast-esp32-v1.8.9-merged.bin
+  0x0 stadiacast-esp32-v1.8.10-merged.bin
 ```
 
 *(If `COMx` does not appear, verify you are using a USB-C data cable, not a charge-only cable. Windows 10/11 includes the built-in `usbser.sys` driver for ESP32-S3 USB Serial/JTAG.)*
@@ -171,7 +171,7 @@ ls /dev/cu.usbmodem*
 python3 -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.9-merged.bin
+  0x0 stadiacast-esp32-v1.8.10-merged.bin
 ```
 
 #### Linux (Terminal)
@@ -188,7 +188,7 @@ ls /dev/ttyACM*
 python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.9-merged.bin
+  0x0 stadiacast-esp32-v1.8.10-merged.bin
 ```
 
 3. Unplug and replug the XIAO ESP32-S3. Verify enumeration with:

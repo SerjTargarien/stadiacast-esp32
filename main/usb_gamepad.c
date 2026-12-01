@@ -29,7 +29,14 @@
 #define INPUT_REPORT_ID     3
 #define BATTERY_REPORT_ID   4
 #define RUMBLE_REPORT_ID    5
+#define HID_REPORT_ID_STRIDE 3  /* input/battery/rumble triplets, one per player */
 #define TRIGGER_THRESHOLD   30
+
+enum {
+    MULTI_REPORT_INPUT   = 0,
+    MULTI_REPORT_BATTERY = 1,
+    MULTI_REPORT_RUMBLE  = 2,
+};
 
 #define XINPUT_DESC_LEN     (9 + 17 + 7 + 7)
 #define HID_DESC_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + UAC1_AUDIO_DESC_LEN)
@@ -72,6 +79,14 @@ static const uint8_t s_hid_report_desc[] = {
     0x85, 0x04, 0x05, 0x06, 0x09, 0x20, 0x15, 0x00, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
     0xC0
 };
+
+/* Multi-player Stadia HID uses one HID interface with one top-level collection
+ * per player.  Each copy gets its own report-ID triplet (input/battery/rumble),
+ * which keeps ESP32-S3 to a single IN/OUT endpoint pair instead of one pair per
+ * player and is much better behaved in Linux/Steam Input. */
+#define MULTI_HID_REPORT_DESC_BYTES (sizeof(s_hid_report_desc) * USB_MAX_PLAYERS)
+static uint8_t  s_multi_hid_report_desc[MULTI_HID_REPORT_DESC_BYTES];
+static uint16_t s_multi_hid_report_desc_len = 0;
 
 static const tusb_desc_device_t s_hid_device_desc = {
     .bLength            = sizeof(tusb_desc_device_t),
@@ -173,6 +188,25 @@ static bool     s_kick_pending = false;
 static usb_rumble_cb_t      s_rumble_cb = NULL;
 static usb_rumble_slot_cb_t s_rumble_slot_cb = NULL;
 static bool     s_usb_installed = false;
+
+static bool multi_hid_active(void) {
+    return s_mode == USB_GAMEPAD_MODE_STADIA_HID && s_max_players > 1;
+}
+
+static uint8_t multi_hid_report_id(uint8_t base, uint8_t slot) {
+    return (uint8_t)(base + (uint8_t)(slot * HID_REPORT_ID_STRIDE));
+}
+
+static bool multi_hid_decode_report_id(uint8_t report_id, uint8_t *slot_out, uint8_t *kind_out) {
+    if (!multi_hid_active() || report_id < INPUT_REPORT_ID) return false;
+    uint8_t off = (uint8_t)(report_id - INPUT_REPORT_ID);
+    uint8_t slot = (uint8_t)(off / HID_REPORT_ID_STRIDE);
+    uint8_t kind = (uint8_t)(off % HID_REPORT_ID_STRIDE);
+    if (slot >= s_max_players || kind > MULTI_REPORT_RUMBLE) return false;
+    if (slot_out) *slot_out = slot;
+    if (kind_out) *kind_out = kind;
+    return true;
+}
 
 /* ---------------- Custom TinyUSB XInput Class Driver (1..4 Players) ---------------- */
 static uint8_t s_xin_rhport = 0;
@@ -322,6 +356,35 @@ static void build_ms_os_20_descriptors(uint8_t players) {
     }
 }
 
+static void build_multi_hid_report_descriptor(void) {
+    const size_t per_player = sizeof(s_hid_report_desc);
+    s_multi_hid_report_desc_len = 0;
+    if (!multi_hid_active()) return;
+
+    for (uint8_t slot = 0; slot < s_max_players; slot++) {
+        uint8_t *dst = s_multi_hid_report_desc + (size_t)slot * per_player;
+        memcpy(dst, s_hid_report_desc, per_player);
+        /* Patch the three 0x85 Report ID markers in this copy. */
+        for (size_t i = 0; i + 1 < per_player; i++) {
+            if (dst[i] != 0x85) continue;
+            switch (dst[i + 1]) {
+                case INPUT_REPORT_ID:
+                    dst[i + 1] = multi_hid_report_id(INPUT_REPORT_ID, slot);
+                    break;
+                case BATTERY_REPORT_ID:
+                    dst[i + 1] = multi_hid_report_id(BATTERY_REPORT_ID, slot);
+                    break;
+                case RUMBLE_REPORT_ID:
+                    dst[i + 1] = multi_hid_report_id(RUMBLE_REPORT_ID, slot);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+    s_multi_hid_report_desc_len = (uint16_t)(per_player * s_max_players);
+}
+
 static void build_multi_config_descriptor(usb_gamepad_mode_t mode, uint8_t players) {
     uint8_t *p = s_multi_config_desc;
     if (mode == USB_GAMEPAD_MODE_XINPUT) {
@@ -344,21 +407,18 @@ static void build_multi_config_descriptor(usb_gamepad_mode_t mode, uint8_t playe
             p += sizeof(itf);
         }
     } else {
-        uint16_t total_len = (uint16_t)(TUD_CONFIG_DESC_LEN + (uint16_t)players * TUD_HID_INOUT_DESC_LEN);
+        /* One HID interface, one IN/OUT endpoint pair, and N top-level
+         * collections/report-ID triplets in the report descriptor. */
+        uint16_t total_len = (uint16_t)(TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN);
         uint8_t cfg_hdr[TUD_CONFIG_DESC_LEN] = {
-            TUD_CONFIG_DESCRIPTOR(1, players, 0, total_len, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 250)
+            TUD_CONFIG_DESCRIPTOR(1, 1, 0, total_len, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 250)
         };
         memcpy(p, cfg_hdr, sizeof(cfg_hdr));
         p += sizeof(cfg_hdr);
-        for (uint8_t i = 0; i < players; i++) {
-            uint8_t ep_in  = (uint8_t)(0x81u + i);
-            uint8_t ep_out = (uint8_t)(0x01u + i);
-            uint8_t itf[TUD_HID_INOUT_DESC_LEN] = {
-                TUD_HID_INOUT_DESCRIPTOR(i, 0, HID_ITF_PROTOCOL_NONE, sizeof(s_hid_report_desc), ep_out, ep_in, 64, 1)
-            };
-            memcpy(p, itf, sizeof(itf));
-            p += sizeof(itf);
-        }
+        uint8_t itf[TUD_HID_INOUT_DESC_LEN] = {
+            TUD_HID_INOUT_DESCRIPTOR(0, 0, HID_ITF_PROTOCOL_NONE, s_multi_hid_report_desc_len, 0x01, 0x81, 64, 1)
+        };
+        memcpy(p, itf, sizeof(itf));
     }
 }
 
@@ -450,9 +510,13 @@ static void hid_flush_on_tusb_task(void *arg) {
                     portEXIT_CRITICAL(&s_hid_mux);
                 }
             } else {
-                if (tud_mounted() && tud_hid_n_ready((uint8_t)slot)) {
+                uint8_t inst = multi_hid_active() ? 0 : (uint8_t)slot;
+                uint8_t report_id = multi_hid_active()
+                                    ? multi_hid_report_id(INPUT_REPORT_ID, (uint8_t)slot)
+                                    : INPUT_REPORT_ID;
+                if (tud_mounted() && tud_hid_n_ready(inst)) {
                     s_last_tx_us[slot] = esp_timer_get_time();
-                    tud_hid_n_report((uint8_t)slot, INPUT_REPORT_ID, &hid_rep, sizeof(hid_rep));
+                    tud_hid_n_report(inst, report_id, &hid_rep, sizeof(hid_rep));
                 } else {
                     portENTER_CRITICAL(&s_hid_mux);
                     s_dirty[slot] = true;
@@ -460,9 +524,13 @@ static void hid_flush_on_tusb_task(void *arg) {
                 }
             }
         } else if (send_batt) {
-            if (tud_mounted() && tud_hid_n_ready((uint8_t)slot)) {
+            uint8_t inst = multi_hid_active() ? 0 : (uint8_t)slot;
+            uint8_t report_id = multi_hid_active()
+                                ? multi_hid_report_id(BATTERY_REPORT_ID, (uint8_t)slot)
+                                : BATTERY_REPORT_ID;
+            if (tud_mounted() && tud_hid_n_ready(inst)) {
                 uint8_t lvl = batt_pct;
-                tud_hid_n_report((uint8_t)slot, BATTERY_REPORT_ID, &lvl, sizeof(lvl));
+                tud_hid_n_report(inst, report_id, &lvl, sizeof(lvl));
             } else {
                 portENTER_CRITICAL(&s_hid_mux);
                 s_batt_dirty[slot] = true;
@@ -479,13 +547,13 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
         const uint8_t *rd = usb_modes_extra_get_report_desc(s_mode);
         if (rd) return rd;
     }
+    if (multi_hid_active()) return s_multi_hid_report_desc;
     return s_hid_report_desc;
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
                                hid_report_type_t report_type,
                                uint8_t *buffer, uint16_t reqlen) {
-    int slot = (instance < USB_MAX_PLAYERS) ? (int)instance : 0;
     if (s_mode >= USB_GAMEPAD_MODE_DS4) {
         usb_canonical_input_t canon;
         portENTER_CRITICAL(&s_hid_mux);
@@ -496,13 +564,26 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
         return usb_modes_extra_get_report(s_mode, report_id, report_type, buffer, reqlen, &canon);
     }
     (void)report_type;
-    if (report_id == INPUT_REPORT_ID && reqlen >= sizeof(s_latest_hid[0])) {
+
+    int slot = (instance < USB_MAX_PLAYERS) ? (int)instance : 0;
+    uint8_t kind = MULTI_REPORT_INPUT;
+    if (multi_hid_active()) {
+        uint8_t decoded_slot = 0;
+        if (!multi_hid_decode_report_id(report_id, &decoded_slot, &kind)) return 0;
+        slot = decoded_slot;
+    } else if (report_id == BATTERY_REPORT_ID) {
+        kind = MULTI_REPORT_BATTERY;
+    } else if (report_id != INPUT_REPORT_ID) {
+        return 0;
+    }
+
+    if (kind == MULTI_REPORT_INPUT && reqlen >= sizeof(s_latest_hid[0])) {
         portENTER_CRITICAL(&s_hid_mux);
         memcpy(buffer, &s_latest_hid[slot], sizeof(s_latest_hid[0]));
         portEXIT_CRITICAL(&s_hid_mux);
         return sizeof(s_latest_hid[0]);
     }
-    if (report_id == BATTERY_REPORT_ID && reqlen >= 1) {
+    if (kind == MULTI_REPORT_BATTERY && reqlen >= 1) {
         portENTER_CRITICAL(&s_hid_mux);
         uint8_t pct = s_battery_pct[slot];
         portEXIT_CRITICAL(&s_hid_mux);
@@ -532,23 +613,38 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
     }
     (void)report_type;
     if (!buffer) return;
-    uint16_t left = 0, right = 0;
-    bool got_rmb = false;
-    if (report_id == RUMBLE_REPORT_ID && bufsize >= 4) {
-        left  = (uint16_t)buffer[0] | ((uint16_t)buffer[1] << 8);
-        right = (uint16_t)buffer[2] | ((uint16_t)buffer[3] << 8);
-        got_rmb = true;
-    } else if (report_id == 0 && bufsize >= 5 && buffer[0] == RUMBLE_REPORT_ID) {
-        left  = (uint16_t)buffer[1] | ((uint16_t)buffer[2] << 8);
-        right = (uint16_t)buffer[3] | ((uint16_t)buffer[4] << 8);
-        got_rmb = true;
-    }
-    if (got_rmb) {
-        if (s_rumble_slot_cb) {
-            s_rumble_slot_cb(slot, left, right);
-        } else if (slot == 0 && s_rumble_cb) {
-            s_rumble_cb(left, right);
+
+    const uint8_t *payload = buffer;
+    uint16_t payload_len = bufsize;
+    uint8_t rid = report_id;
+
+    if (multi_hid_active()) {
+        if (rid == 0 && bufsize >= 1) {
+            rid = buffer[0];
+            payload = buffer + 1;
+            payload_len = (uint16_t)(bufsize - 1);
         }
+        uint8_t decoded_slot = 0, kind = 0;
+        if (!multi_hid_decode_report_id(rid, &decoded_slot, &kind) ||
+            kind != MULTI_REPORT_RUMBLE) {
+            return;
+        }
+        slot = decoded_slot;
+    } else if (rid == 0) {
+        if (bufsize < 5 || buffer[0] != RUMBLE_REPORT_ID) return;
+        rid = RUMBLE_REPORT_ID;
+        payload = buffer + 1;
+        payload_len = (uint16_t)(bufsize - 1);
+    }
+    if (rid != RUMBLE_REPORT_ID && !multi_hid_active()) return;
+    if (payload_len < 4) return;
+
+    uint16_t left  = (uint16_t)payload[0] | ((uint16_t)payload[1] << 8);
+    uint16_t right = (uint16_t)payload[2] | ((uint16_t)payload[3] << 8);
+    if (s_rumble_slot_cb) {
+        s_rumble_slot_cb(slot, left, right);
+    } else if (slot == 0 && s_rumble_cb) {
+        s_rumble_cb(left, right);
     }
 }
 
@@ -982,6 +1078,7 @@ void usb_gamepad_init(usb_rumble_cb_t rumble_cb) {
     }
 
     build_ms_os_20_descriptors(s_max_players);
+    build_multi_hid_report_descriptor();
     if (s_max_players > 1) {
         build_multi_config_descriptor(s_mode, s_max_players);
     }
