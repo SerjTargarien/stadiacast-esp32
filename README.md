@@ -35,7 +35,7 @@ exposes your Stadia Controller over USB-C as a **Stadia Wireless Adapter**
 - **Wireless Range (Real-World Tested):**
   - **Seeed Studio XIAO ESP32-S3 (stock U.FL stick-on antenna, `+20 dBm`):** Stable up to **~30 ft (~9 m)**. Use a higher-gain external 2.4 GHz U.FL antenna if you need longer range.
 - **Live Controller Battery Reporting**:
-  - **Native OS Battery Gauge (Stadia HID mode):** Standard USB HID Battery Strength (Report ID 4, `0–100%`) — shows up automatically in Linux UPower / KDE Plasma / GNOME (`gaming-input`) with zero extra drivers or daemons. Reads initial charge immediately on connect (`GetControllerStateResponse.f10`), tracks live 1% steps (`notification10`), and caches the last known level in NVS across reboots.
+  - **Native OS Battery Gauge (Stadia HID mode):** Standard USB HID Battery Strength (Report ID 4, `0–100%`; in Stadia co-op players 2–4 use IDs 6/7/8 so each gets its own Linux battery entry) — shows up automatically in Linux UPower / KDE Plasma / GNOME (`gaming-input`) with zero extra drivers or daemons. Reads initial charge immediately on connect (`GetControllerStateResponse.f10`), tracks live 1% steps (`notification10`), and caches the last known level in NVS across reboots.
   - **Low-Battery Alerts & On-Demand Check (Both Modes):** Haptic alerts at `≤ 15%` (3 buzzes) and `≤ 5%` (5 buzzes) with hysteresis, status LED double-dip warning, plus an instant quartile buzz hotkey.
 - **Radial Stick Deadzone (`0% / 4% / 8%`, saved in NVS)** & **Configurable On-Board Status LED (`v1.8.8`, Plain GPIO or WS2812 RGB for SuperMini/S3-Zero/DevKitC-1)**
 

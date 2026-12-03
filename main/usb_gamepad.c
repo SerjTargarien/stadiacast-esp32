@@ -74,7 +74,8 @@ static const uint8_t s_hid_report_desc[] = {
 };
 
 /* Multi-player Stadia HID exposes ONE HID INTERFACE PER PLAYER, each carrying
- * the unmodified single-controller report descriptor (Report IDs 3/4/5).
+ * the single-controller report descriptor: input Report ID 3, rumble 5, and
+ * a per-player battery ID (4 for P1, 6/7/8 for P2..P4; see below).
  *
  * A single interface with N top-level collections does not work on Linux:
  * one interface == one hid_device, and without HID_QUIRK_MULTI_INPUT /
