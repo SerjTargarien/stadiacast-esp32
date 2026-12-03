@@ -142,7 +142,7 @@ static const char *s_hid_string_desc[] = {
     (const char[]){ 0x09, 0x04 },
     "Google Inc.",
     "Stadia Wireless Adapter",
-    "STADIA-WIFI-S3", /* replaced at init by a per-chip serial, see build_usb_serials() */
+    "STADIA-WIFI-S3",
 };
 
 static const uint8_t s_hid_config_desc[] = {
@@ -176,7 +176,7 @@ static const char *s_xinput_string_desc[] = {
     (const char[]){ 0x09, 0x04 },
     "Stadiacast",
     "Stadia Wireless Adapter XInput",
-    "STADIA-XIN-S3", /* replaced at init by a per-chip serial, see build_usb_serials() */
+    "STADIA-XIN-S3",
 };
 
 /* Per-chip USB serial numbers ("STADIA-WIFI-S3-A1B2C3").  With a fixed serial,
