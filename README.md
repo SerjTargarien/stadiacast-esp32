@@ -23,12 +23,13 @@ exposes your Stadia Controller over USB-C as a **Stadia Wireless Adapter**
   - Configurable at `http://192.168.4.1` (**Gamepad & Audio → Players: `1..4`**).
   - **`1 Player` (Default):** 1 Gamepad + full-duplex 48 kHz UAC1 USB Audio across all 5 USB controller modes.
   - **`2–4 Players` (Experimental Co-Op):** Uses 4 dual-port DTLS 1.2 + SCTP transport pairs (`UDP 50000..50014`) to expose **2, 3, or 4 independent XInput (Xbox 360) or Stadia HID gamepads** with independent per-player rumble and battery reporting over a single USB port (disables UAC1 USB audio while `>1` player is active). XInput uses one vendor interface/endpoint pair per player; Stadia HID uses **one HID interface per player** (IN-only interrupt endpoints `EP1..EP4`, rumble via EP0 `SET_REPORT`), so Linux/SDL/Steam see 2–4 separate Stadia controllers, each with its own evdev/hidraw node and rumble.
+  - **8 Players with Two Dongles (`v1.8.12`):** Each dongle reports a unique USB serial (`STADIA-WIFI-S3-XXXXXX` / `STADIA-XIN-S3-XXXXXX`, from the chip's MAC), so two dongles on one PC get separate Linux battery entries, `/dev/input/by-id` links, and Steam/SDL identities. Give each dongle its own SoftAP name and a non-overlapping Wi-Fi channel (**SoftAP → Wi-Fi Channel**: `1`, `6`, or `11`).
 - **On-Board BLE Auto-Provisioning (Zero Phone/PC App Needed):**
   - Put any Wi-Fi Stadia Controller into orange-blink setup mode near the dongle and the ESP32-S3 automatically pairs it over Bluetooth LE (`0xFE2C` Fast Pair → `0xFEA0` RSA-2048 encrypted credentials). BLE scanning pauses completely while a controller is connected over Wi-Fi so there is zero gaming/audio jitter.
 - **Web Dashboard + Live Visualizer + Over-the-Air (OTA) Firmware Updates (`http://192.168.4.1`):**
   - Dual 3 MB OTA partitions with automatic rollback protection.
   - Built-in **Live Controller Visualizer** (real-time sticks, analog triggers, buttons, and rumble tester) plus **live controller Wi-Fi RSSI (dBm)** and DRAM/PSRAM usage telemetry via `/api/input` & `/api/status`.
-  - Configure USB mode, 1–4 player mode, mic mute/gain, stick deadzone, Wi-Fi TX power (`+8` to `+20 dBm`), custom SoftAP SSID/password, and upload firmware `.bin` files right from any browser — or save your Home Wi-Fi for 1-button GitHub/LAN Auto-OTA (**Assistant + Capture + B**).
+  - Configure USB mode, 1–4 player mode, mic mute/gain, stick deadzone, Wi-Fi TX power (`+8` to `+20 dBm`), custom SoftAP SSID/password/Wi-Fi channel (`1..11`), and upload firmware `.bin` files right from any browser — or save your Home Wi-Fi for 1-button GitHub/LAN Auto-OTA (**Assistant + Capture + B**).
 - **Low-Latency 125 Hz Wireless Polling (`v1.8.6`):**
   - Automatically sends `DisplayToController.focus_game` once the Game Session DTLS link connects, switching the Stadia Controller from the 20 Hz (`50 ms`) menu Display Link onto its native high-rate Game Session input stream (`0x66` `GamepadMessage_V2`) with full sparse-delta state merging and proper sequence ACKs.
   - **Measured over Linux `evdev` (5 s continuous sweep):** **8.00 ms median interval (125 Hz)**, `2–5 ms` min, `~100 Hz` sustained update rate, `~6 ms` jitter (vs `4.00 ms` / 250 Hz wired USB-C, and a **5× improvement** over 20 Hz Display Link / typical Stadia BLE).
@@ -115,7 +116,7 @@ Open the **[Stadia Wireless Adapter Web Flasher](https://erikb-lab.github.io/sta
 
 ### Manual Download (`esptool` CLI)
 
-Download `stadiacast-esp32-v1.8.11-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
+Download `stadiacast-esp32-v1.8.12-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
 [GitHub Releases](https://github.com/erikb-lab/stadiacast-esp32/releases) page.
 
 ### Step 1: Enter Bootloader Mode
@@ -132,7 +133,7 @@ No software install required (requires Chrome, Edge, or Brave):
 
 1. Open [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/) or [ESP Web Tool](https://esp.huhn.me/).
 2. Click **Connect** and select the **USB JTAG/serial debug unit** (`COMx` / `usbmodem` / `ttyACM0`).
-3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.11-merged.bin`, and click **Program**.
+3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.12-merged.bin`, and click **Program**.
 4. When complete, tap **`R` (RESET)** or unplug and replug the XIAO ESP32-S3.
 
 ### Option B: Flash with `esptool` (CLI)
@@ -152,7 +153,7 @@ pip install esptool
 python -m esptool --chip esp32s3 --port COM5 --baud 460800 `
   --before default_reset --after hard_reset write_flash `
   --flash_mode dio --flash_freq 80m --flash_size 8MB `
-  0x0 stadiacast-esp32-v1.8.11-merged.bin
+  0x0 stadiacast-esp32-v1.8.12-merged.bin
 ```
 
 *(If `COMx` does not appear, verify you are using a USB-C data cable, not a charge-only cable. Windows 10/11 includes the built-in `usbser.sys` driver for ESP32-S3 USB Serial/JTAG.)*
@@ -171,7 +172,7 @@ ls /dev/cu.usbmodem*
 python3 -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.11-merged.bin
+  0x0 stadiacast-esp32-v1.8.12-merged.bin
 ```
 
 #### Linux (Terminal)
@@ -188,7 +189,7 @@ ls /dev/ttyACM*
 python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.11-merged.bin
+  0x0 stadiacast-esp32-v1.8.12-merged.bin
 ```
 
 3. Unplug and replug the XIAO ESP32-S3. Verify enumeration with:
