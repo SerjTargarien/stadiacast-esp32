@@ -5,9 +5,11 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "tinyusb.h"
@@ -140,7 +142,7 @@ static const char *s_hid_string_desc[] = {
     (const char[]){ 0x09, 0x04 },
     "Google Inc.",
     "Stadia Wireless Adapter",
-    "STADIA-WIFI-S3",
+    "STADIA-WIFI-S3", /* replaced at init by a per-chip serial, see build_usb_serials() */
 };
 
 static const uint8_t s_hid_config_desc[] = {
@@ -174,8 +176,25 @@ static const char *s_xinput_string_desc[] = {
     (const char[]){ 0x09, 0x04 },
     "Stadiacast",
     "Stadia Wireless Adapter XInput",
-    "STADIA-XIN-S3",
+    "STADIA-XIN-S3", /* replaced at init by a per-chip serial, see build_usb_serials() */
 };
+
+/* Per-chip USB serial numbers ("STADIA-WIFI-S3-A1B2C3").  With a fixed serial,
+ * two dongles on one host collide: Linux names HID battery power supplies
+ * "hid-<serial>-battery-<id>" and /dev/input/by-id links after the serial, and
+ * SDL/Steam see every pad with the same serial.  USB has one serial per
+ * device, so all player interfaces of one dongle still share it. */
+static char s_hid_serial[24];
+static char s_xin_serial[24];
+
+static void build_usb_serials(void) {
+    uint8_t mac[6] = {0};
+    if (esp_efuse_mac_get_default(mac) != ESP_OK) return; /* keep the fixed fallback */
+    snprintf(s_hid_serial, sizeof(s_hid_serial), "STADIA-WIFI-S3-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    snprintf(s_xin_serial, sizeof(s_xin_serial), "STADIA-XIN-S3-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    s_hid_string_desc[3]    = s_hid_serial;
+    s_xinput_string_desc[3] = s_xin_serial;
+}
 
 static const uint8_t s_xinput_config_desc[] = {
     TUD_CONFIG_DESCRIPTOR(1, USB_ITF_TOTAL, 0, XIN_DESC_TOTAL_LEN, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 250),
@@ -1046,6 +1065,7 @@ void usb_gamepad_init(usb_rumble_cb_t rumble_cb) {
         build_multi_config_descriptor(s_mode, s_max_players);
     }
 
+    build_usb_serials();
     usb_modes_extra_init(s_mode, rumble_cb);
     usb_audio_init();
 

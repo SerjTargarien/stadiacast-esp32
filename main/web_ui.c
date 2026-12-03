@@ -188,6 +188,11 @@ static const char k_index_html[] =
 "<div class=card><h2>SoftAP Wi-Fi Credentials</h2>"
 "<div class=row><label>Dongle SSID</label><input id=apSsid type=text maxlength=32 placeholder='STADIA_ESP32'></div>"
 "<div class=row><label>Dongle Pass</label><input id=apPass type=password maxlength=63 placeholder='8-63 chars (blank to keep)'></div>"
+"<div class=row><label>Wi-Fi Channel</label><select id=selChan onchange='saveChan(this)'>"
+"<option value=1>1 (Default)</option><option value=2>2</option><option value=3>3</option><option value=4>4</option>"
+"<option value=5>5</option><option value=6>6</option><option value=7>7</option><option value=8>8</option>"
+"<option value=9>9</option><option value=10>10</option><option value=11>11</option></select></div>"
+"<small>Running two dongles? Put them on different non-overlapping channels (1, 6, 11). Changing it reboots the dongle.</small>"
 "<div class=row><button class=sec onclick='saveAp()'>Save &amp; Reboot</button>"
 "<button class=warn onclick='resetAp()'>Reset to STADIA_ESP32</button></div>"
 "<div id=apMsg class=msg></div></div>"
@@ -199,7 +204,7 @@ static const char k_index_html[] =
 "</div><small>USB Bootloader enters ESP32-S3 ROM flash mode without touching the B button (or hold <b>Assistant + Capture + Y</b> for 2 s). <span id=mem></span></small></div>"
 
 "<script>"
-"let curMute=false,initDone=false;"
+"let curMute=false,initDone=false,curChan=1;"
 "function msg(id,t,e){const el=document.getElementById(id);el.textContent=t;el.className='msg'+(e?' err':'');}"
 "async function poll(){try{const r=await fetch('/api/status');const d=await r.json();"
 "document.getElementById('ver').textContent='v'+d.version+'-exp';"
@@ -212,7 +217,7 @@ static const char k_index_html[] =
 "const MODES=['Stadia HID','XInput','DualShock 4','Switch Pro','PS3 (DS3)'];"
 "document.getElementById('mode').textContent=(MODES[d.usb_mode]||'Unknown')+(mp>1?' ('+mp+'P)':'');"
 "document.getElementById('hs').textContent=mp>1?'Disabled (>1P)':(d.ready?(d.headset?'Plugged In':'Built-in Mic'):'--');"
-"curMute=!!d.mic_muted;document.getElementById('mic').textContent=mp>1?'Disabled (>1P)':(curMute?'Muted':'Live');"
+"curChan=d.ap_channel||1;curMute=!!d.mic_muted;document.getElementById('mic').textContent=mp>1?'Disabled (>1P)':(curMute?'Muted':'Live');"
 "document.getElementById('btnMute').textContent=curMute?'Unmute Mic':'Mute Mic';"
 "const ps=document.getElementById('pSlots');const vs=document.getElementById('vizSlot');"
 "if(mp>1&&Array.isArray(d.players)){ps.style.display='flex';vs.style.display='inline-block';"
@@ -227,6 +232,7 @@ static const char k_index_html[] =
 "document.getElementById('selPlayers').value=mp;"
 "document.getElementById('selGain').value=d.mic_gain_q8;document.getElementById('selDz').value=d.stick_dz;"
 "document.getElementById('selTx').value=d.wifi_tx_qdbm;document.getElementById('apSsid').value=d.ap_ssid;"
+"document.getElementById('selChan').value=d.ap_channel||1;"
 "const lk=(d.led_type??0)+':'+(d.led_gpio??21);const lp=document.getElementById('selLedPre');"
 "if([...lp.options].some(o=>o.value===lk)){lp.value=lk;document.getElementById('ledCust').style.display='none';}"
 "else{lp.value='custom';document.getElementById('ledCust').style.display='flex';}"
@@ -245,6 +251,7 @@ static const char k_index_html[] =
 "function saveCustomLed(){postSet({led_type:+document.getElementById('selLedType').value,led_gpio:parseInt(document.getElementById('inLedPin').value,10)});}"
 "function saveSta(){postSet({sta_ssid:document.getElementById('staSsid').value.trim(),sta_pass:document.getElementById('staPass').value,ota_url:document.getElementById('otaUrl').value.trim()},'staMsg');}"
 "function saveAp(){postSet({ap_ssid:document.getElementById('apSsid').value.trim(),ap_pass:document.getElementById('apPass').value},'apMsg');}"
+"function saveChan(s){if(confirm('Move the dongle to Wi-Fi channel '+s.value+' and reboot? Controllers reconnect automatically.'))postSet({ap_channel:+s.value},'apMsg');else s.value=curChan;}"
 "function resetAp(){if(confirm('Reset SoftAP back to STADIA_ESP32 / stadiacast and reboot?'))postSet({ap_reset:true},'apMsg');}"
 "async function runStaOta(){if(!confirm('Reboot into Home Wi-Fi Auto-OTA mode now?'))return;"
 "try{const r=await fetch('/api/ota-sta',{method:'POST'});const d=await r.json();msg('staMsg',d.msg||'Starting...',!d.ok);}catch(e){msg('staMsg','Error',true);}}"
@@ -350,6 +357,7 @@ static esp_err_t get_api_status(httpd_req_t *req) {
     cJSON_AddNumberToObject(root, "stick_dz", (int)usb_gamepad_get_deadzone());
     cJSON_AddStringToObject(root, "ap_ssid", ap_ssid);
     cJSON_AddNumberToObject(root, "wifi_tx_qdbm", (int)tx_qdbm);
+    cJSON_AddNumberToObject(root, "ap_channel", (int)wifi_ap_get_channel());
     cJSON_AddStringToObject(root, "sta_ssid", sta_ssid);
     cJSON_AddStringToObject(root, "ota_url", ota_url);
     cJSON_AddStringToObject(root, "ota_msg", ota_msg);
@@ -452,6 +460,17 @@ static esp_err_t post_api_settings(httpd_req_t *req) {
         static char s_plr_msg[64];
         snprintf(s_plr_msg, sizeof(s_plr_msg), "Configuring %d-Player mode, rebooting...", it->valueint);
         msg = s_plr_msg;
+    }
+    if ((it = cJSON_GetObjectItem(j, "ap_channel")) && cJSON_IsNumber(it)) {
+        if (it->valueint < 1 || it->valueint > WIFI_AP_MAX_CHANNEL ||
+            !wifi_ap_save_channel((uint8_t)it->valueint)) {
+            cJSON_Delete(j);
+            return send_json(req, "400 Bad Request", "{\"ok\":false,\"msg\":\"Wi-Fi channel must be 1..11\"}");
+        }
+        need_reboot = true;
+        static char s_chan_msg[64];
+        snprintf(s_chan_msg, sizeof(s_chan_msg), "Moving to Wi-Fi channel %d, rebooting...", it->valueint);
+        msg = s_chan_msg;
     }
     if ((it = cJSON_GetObjectItem(j, "ap_reset")) && cJSON_IsTrue(it)) {
         wifi_ap_save_credentials("", "");
