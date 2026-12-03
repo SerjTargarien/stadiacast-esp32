@@ -1,5 +1,8 @@
 # stadiacast-esp32
 
+> Fork of [erikb-lab/stadiacast-esp32](https://github.com/erikb-lab/stadiacast-esp32). The web flasher, releases and
+> builds linked below are this fork's; changes are offered upstream as pull requests.
+
 Standalone Seeed XIAO ESP32-S3 Wi-Fi dongle that emulates Google's Stadia cloud
 endpoints (SoftAP, DNS sink, SNTP, HTTPS/GMsg, dual DTLS 1.2 + SRTP sessions on
 UDP 50000 & 50002, and Core-1 event-driven full-duplex 48 kHz Opus audio) and
@@ -106,7 +109,7 @@ GitHub Actions automatically builds **3 firmware variants** on every commit and 
 
 ### Fastest Way: 1-Click Browser Web Flasher (Chrome / Edge / Brave)
 
-Open the **[Stadia Wireless Adapter Web Flasher](https://erikb-lab.github.io/stadiacast-esp32/)** (built automatically by GitHub Actions on every release):
+Open the **[Stadia Wireless Adapter Web Flasher](https://serjtargarien.github.io/stadiacast-esp32/)** (built automatically by GitHub Actions on every release):
 
 1. Hold **`B` (BOOT)** on your XIAO ESP32-S3, plug it into USB-C (or tap **`R`**), and release **`B`**.
 2. Click **Connect & Install Firmware**, pick the **USB JTAG/serial debug unit**, and wait for flashing to finish.
@@ -116,8 +119,8 @@ Open the **[Stadia Wireless Adapter Web Flasher](https://erikb-lab.github.io/sta
 
 ### Manual Download (`esptool` CLI)
 
-Download `stadiacast-esp32-v1.8.12-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
-[GitHub Releases](https://github.com/erikb-lab/stadiacast-esp32/releases) page.
+Download `stadiacast-esp32-v1.8.13-merged.bin` (initial USB flash) or `stadiacast-esp32.bin` (Wi-Fi OTA via `http://192.168.4.1`) from the
+[GitHub Releases](https://github.com/SerjTargarien/stadiacast-esp32/releases) page.
 
 ### Step 1: Enter Bootloader Mode
 
@@ -133,7 +136,7 @@ No software install required (requires Chrome, Edge, or Brave):
 
 1. Open [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/) or [ESP Web Tool](https://esp.huhn.me/).
 2. Click **Connect** and select the **USB JTAG/serial debug unit** (`COMx` / `usbmodem` / `ttyACM0`).
-3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.12-merged.bin`, and click **Program**.
+3. Set offset to **`0x0`**, select `stadiacast-esp32-v1.8.13-merged.bin`, and click **Program**.
 4. When complete, tap **`R` (RESET)** or unplug and replug the XIAO ESP32-S3.
 
 ### Option B: Flash with `esptool` (CLI)
@@ -153,7 +156,7 @@ pip install esptool
 python -m esptool --chip esp32s3 --port COM5 --baud 460800 `
   --before default_reset --after hard_reset write_flash `
   --flash_mode dio --flash_freq 80m --flash_size 8MB `
-  0x0 stadiacast-esp32-v1.8.12-merged.bin
+  0x0 stadiacast-esp32-v1.8.13-merged.bin
 ```
 
 *(If `COMx` does not appear, verify you are using a USB-C data cable, not a charge-only cable. Windows 10/11 includes the built-in `usbser.sys` driver for ESP32-S3 USB Serial/JTAG.)*
@@ -172,7 +175,7 @@ ls /dev/cu.usbmodem*
 python3 -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.12-merged.bin
+  0x0 stadiacast-esp32-v1.8.13-merged.bin
 ```
 
 #### Linux (Terminal)
@@ -189,7 +192,7 @@ ls /dev/ttyACM*
 python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_freq 80m --flash_size 8MB \
-  0x0 stadiacast-esp32-v1.8.12-merged.bin
+  0x0 stadiacast-esp32-v1.8.13-merged.bin
 ```
 
 3. Unplug and replug the XIAO ESP32-S3. Verify enumeration with:

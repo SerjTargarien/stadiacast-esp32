@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define OTA_DEFAULT_GITHUB_URL "https://github.com/erikb-lab/stadiacast-esp32/releases/latest/download/stadiacast-esp32.bin"
+#define OTA_DEFAULT_GITHUB_URL "https://github.com/SerjTargarien/stadiacast-esp32/releases/latest/download/stadiacast-esp32.bin"
 
 /* Run one-shot Wi-Fi STA auto-OTA if scheduled in NVS; reboots when done (never returns if triggered). */
 void ota_updater_check_and_run(void);
