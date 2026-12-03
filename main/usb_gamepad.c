@@ -92,6 +92,32 @@ static const uint8_t s_hid_report_desc[] = {
  * a 16-byte max packet, keeping the dwc2 TX FIFO footprint small. */
 #define MULTI_HID_EP_SIZE   16
 
+/* Per-player copies of the report descriptor that differ only in the
+ * battery Report ID.  Linux names a HID battery power_supply
+ * "hid-<USB serial>-battery-<report id>"; all player interfaces share one
+ * USB serial, so with identical IDs players 2..4 fail to register
+ * ("can't register power supply").  Input (3) and rumble (5) stay
+ * unchanged because SDL/Steam and hid-google-stadiaff look for them. */
+#define BATTERY_DESC_OFFSET (sizeof(s_hid_report_desc) - 17) /* "0x85, 0x04" */
+static uint8_t s_player_hid_report_desc[USB_MAX_PLAYERS][sizeof(s_hid_report_desc)];
+
+static uint8_t battery_report_id(int slot) {
+    /* P1 keeps 4 (single-player compatible); P2..P4 use 6, 7, 8. */
+    return (slot <= 0) ? BATTERY_REPORT_ID : (uint8_t)(RUMBLE_REPORT_ID + slot);
+}
+
+static void build_player_hid_report_descriptors(void) {
+    for (int slot = 0; slot < USB_MAX_PLAYERS; slot++) {
+        uint8_t *d = s_player_hid_report_desc[slot];
+        memcpy(d, s_hid_report_desc, sizeof(s_hid_report_desc));
+        if (d[BATTERY_DESC_OFFSET] == 0x85 && d[BATTERY_DESC_OFFSET + 1] == BATTERY_REPORT_ID) {
+            d[BATTERY_DESC_OFFSET + 1] = battery_report_id(slot);
+        } else {
+            ESP_LOGE(TAG, "battery Report ID not at expected descriptor offset");
+        }
+    }
+}
+
 static const tusb_desc_device_t s_hid_device_desc = {
     .bLength            = sizeof(tusb_desc_device_t),
     .bDescriptorType    = TUSB_DESC_DEVICE,
@@ -486,7 +512,7 @@ static void hid_flush_on_tusb_task(void *arg) {
             uint8_t inst = (uint8_t)slot;
             if (tud_mounted() && tud_hid_n_ready(inst)) {
                 uint8_t lvl = batt_pct;
-                tud_hid_n_report(inst, BATTERY_REPORT_ID, &lvl, sizeof(lvl));
+                tud_hid_n_report(inst, battery_report_id(slot), &lvl, sizeof(lvl));
             } else {
                 portENTER_CRITICAL(&s_hid_mux);
                 s_batt_dirty[slot] = true;
@@ -503,7 +529,10 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
         const uint8_t *rd = usb_modes_extra_get_report_desc(s_mode);
         if (rd) return rd;
     }
-    return s_hid_report_desc; /* identical for every player interface */
+    if (s_mode == USB_GAMEPAD_MODE_STADIA_HID && s_max_players > 1 && instance < s_max_players) {
+        return s_player_hid_report_desc[instance];
+    }
+    return s_hid_report_desc;
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
@@ -528,7 +557,7 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
         portEXIT_CRITICAL(&s_hid_mux);
         return sizeof(s_latest_hid[0]);
     }
-    if (report_id == BATTERY_REPORT_ID && reqlen >= 1) {
+    if (report_id == battery_report_id(slot) && reqlen >= 1) {
         portENTER_CRITICAL(&s_hid_mux);
         uint8_t pct = s_battery_pct[slot];
         portEXIT_CRITICAL(&s_hid_mux);
@@ -1012,6 +1041,7 @@ void usb_gamepad_init(usb_rumble_cb_t rumble_cb) {
 
     build_ms_os_20_descriptors(s_max_players);
     if (s_max_players > 1) {
+        build_player_hid_report_descriptors();
         build_multi_config_descriptor(s_mode, s_max_players);
     }
 
