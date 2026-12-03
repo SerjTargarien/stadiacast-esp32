@@ -2,8 +2,9 @@
 
 > Fork of [erikb-lab/stadiacast-esp32](https://github.com/erikb-lab/stadiacast-esp32). The web flasher, releases and
 > builds linked below are this fork's; changes are offered upstream as pull requests.
-> Fork versions are `<upstream version>-serj.<n>`: the upstream version they build on,
-> plus a counter of this fork's firmware releases since then.
+> Fork versions are `<upstream version>-serj.<n>`: the upstream version they build on, plus a
+> counter of this fork's firmware releases since then. `-serj.0` is upstream's firmware with
+> only this fork's links and update source.
 
 Standalone Seeed XIAO ESP32-S3 Wi-Fi dongle that emulates Google's Stadia cloud
 endpoints (SoftAP, DNS sink, SNTP, HTTPS/GMsg, dual DTLS 1.2 + SRTP sessions on
