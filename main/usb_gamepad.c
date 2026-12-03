@@ -179,11 +179,8 @@ static const char *s_xinput_string_desc[] = {
     "STADIA-XIN-S3",
 };
 
-/* Per-chip USB serial numbers ("STADIA-WIFI-S3-A1B2C3").  With a fixed serial,
- * two dongles on one host collide: Linux names HID battery power supplies
- * "hid-<serial>-battery-<id>" and /dev/input/by-id links after the serial, and
- * SDL/Steam see every pad with the same serial.  USB has one serial per
- * device, so all player interfaces of one dongle still share it. */
+/* Per-chip USB serial (e.g. "STADIA-WIFI-S3-A1B2C3") so several dongles on one
+ * host get distinct Linux battery names, by-id links and SDL/Steam identities. */
 static char s_hid_serial[24];
 static char s_xin_serial[24];
 
