@@ -166,6 +166,8 @@ typedef struct {
     bool        batt_warn_5;
     bool        headset_plugged;
 
+    stadia_dbg_t dbg; /* TEST BUILD ONLY: raw controller fields for the charging test */
+
     int         haptic_pulses_left;
     bool        haptic_on;
     uint16_t    haptic_strength;
@@ -224,6 +226,11 @@ bool stadia_transport_is_ready(void) {
         if (g_players[i].rpc_ready) return true;
     }
     return false;
+}
+
+void stadia_transport_get_slot_dbg(int slot, stadia_dbg_t *out) { /* TEST BUILD ONLY */
+    if (slot < 0 || slot >= STADIA_MAX_PLAYERS) { memset(out, 0, sizeof(*out)); return; }
+    *out = g_players[slot].dbg;
 }
 
 int stadia_transport_get_slot_battery_pct(int slot) {
@@ -1052,6 +1059,19 @@ static void handle_disp_rpc_notification(stadia_player_t *P, const uint8_t *payl
                 if (P->slot == 0) usb_gamepad_set_headset(P->headset_plugged);
                 ESP_LOGI(TAG, "[P%d] 3.5mm headset %s", P->slot + 1, P->headset_plugged ? "PLUGGED IN" : "UNPLUGGED");
             }
+        } else if (ctd->which_variant == gotham_display_ControllerToDisplay_notification11_tag) {
+            /* TEST BUILD ONLY */
+            P->dbg.n11_count++;
+            P->dbg.n11 = ctd->variant.notification11.has_value ? (int)ctd->variant.notification11.value : -2;
+        } else if (ctd->which_variant == gotham_display_ControllerToDisplay_message9_tag) {
+            P->dbg.m9_count++;
+            P->dbg.m9 = ctd->variant.message9.has_value ? ctd->variant.message9.value : -2.0f;
+        } else if (ctd->which_variant == gotham_display_ControllerToDisplay_message19_tag) {
+            P->dbg.m19_count++;
+            P->dbg.m19 = ctd->variant.message19.has_value ? ctd->variant.message19.value : -2.0f;
+        } else {
+            P->dbg.other_count++;
+            P->dbg.other_tag = (int)ctd->which_variant;
         }
     }
     free(ctd);
@@ -1065,6 +1085,13 @@ static void handle_disp_rpc_response(stadia_player_t *P, const gotham_rpc_RpcRes
     if (pb_decode(&is, gotham_display_ControllerToDisplay_fields, ctd) &&
         ctd->which_variant == gotham_display_ControllerToDisplay_controller_state_tag) {
         const gotham_display_GetControllerStateResponse *cs = &ctd->variant.controller_state;
+        /* TEST BUILD ONLY */
+        P->dbg.state_count++;
+        P->dbg.f11 = cs->has_f11 ? (int)cs->f11 : -1;
+        P->dbg.f2 = cs->has_f2 ? cs->f2 : -1;
+        P->dbg.f3 = cs->has_f3 ? cs->f3 : -1;
+        P->dbg.f5 = cs->has_f5 ? cs->f5 : -1;
+        P->dbg.f8 = cs->has_f8 ? cs->f8 : -1;
         if (cs->has_f4) {
             P->headset_plugged = cs->f4;
             if (P->slot == 0) usb_gamepad_set_headset(P->headset_plugged);
@@ -1582,6 +1609,7 @@ static void stadia_transport_task(void *arg) {
         memset(P, 0, sizeof(*P));
         P->slot = slot;
         P->battery_pct = -1;
+        P->dbg.n11 = P->dbg.f11 = P->dbg.f2 = P->dbg.f3 = P->dbg.f5 = P->dbg.f8 = -1; /* TEST BUILD ONLY */
 
         P->disp.name = "DISP";
         P->disp.slot = slot;

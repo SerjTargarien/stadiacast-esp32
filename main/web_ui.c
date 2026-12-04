@@ -345,6 +345,25 @@ static esp_err_t get_api_status(httpd_req_t *req) {
                 cJSON_AddBoolToObject(po, "ready", stadia_transport_is_slot_ready(i));
                 cJSON_AddNumberToObject(po, "batt", stadia_transport_get_slot_battery_pct(i));
                 cJSON_AddNumberToObject(po, "rssi", prssi);
+                stadia_dbg_t dg; /* TEST BUILD ONLY */
+                stadia_transport_get_slot_dbg(i, &dg);
+                cJSON *d = cJSON_AddObjectToObject(po, "dbg");
+                if (d) {
+                    cJSON_AddNumberToObject(d, "n11", dg.n11);
+                    cJSON_AddNumberToObject(d, "n11_count", dg.n11_count);
+                    cJSON_AddNumberToObject(d, "m9", dg.m9);
+                    cJSON_AddNumberToObject(d, "m9_count", dg.m9_count);
+                    cJSON_AddNumberToObject(d, "m19", dg.m19);
+                    cJSON_AddNumberToObject(d, "m19_count", dg.m19_count);
+                    cJSON_AddNumberToObject(d, "other_tag", dg.other_tag);
+                    cJSON_AddNumberToObject(d, "other_count", dg.other_count);
+                    cJSON_AddNumberToObject(d, "state_count", dg.state_count);
+                    cJSON_AddNumberToObject(d, "f11", dg.f11);
+                    cJSON_AddNumberToObject(d, "f2", dg.f2);
+                    cJSON_AddNumberToObject(d, "f3", dg.f3);
+                    cJSON_AddNumberToObject(d, "f5", dg.f5);
+                    cJSON_AddNumberToObject(d, "f8", dg.f8);
+                }
                 cJSON_AddItemToArray(parr, po);
             }
         }

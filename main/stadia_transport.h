@@ -24,6 +24,17 @@ bool stadia_transport_is_slot_ready(int slot);
 bool stadia_transport_is_slot_game_ready(int slot);
 int  stadia_transport_get_battery_pct(void);
 int  stadia_transport_get_slot_battery_pct(int slot);
+
+/* TEST BUILD ONLY: raw controller fields, to find a charging indicator. */
+typedef struct {
+    int n11, n11_count;           /* notification #11 (enum 1..3), last value and count */
+    float m9, m19;                /* notifications #9 and #19 (floats), last values */
+    int m9_count, m19_count;
+    int other_tag, other_count;   /* any other unhandled notification variant */
+    int state_count;              /* controller state replies seen */
+    int f11, f2, f3, f5, f8;      /* state reply fields, -1 = absent */
+} stadia_dbg_t;
+void stadia_transport_get_slot_dbg(int slot, stadia_dbg_t *out);
 uint32_t stadia_transport_get_slot_peer_ip(int slot);
 bool stadia_transport_is_headset_plugged(void);
 int  stadia_transport_get_connected_count(void);
