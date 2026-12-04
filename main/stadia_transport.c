@@ -165,7 +165,7 @@ typedef struct {
     bool        batt_warn_15;
     bool        batt_warn_5;
     bool        headset_plugged;
-    uint8_t     charge_state; /* see stadia_transport_get_slot_charge_state() */
+    uint8_t     charge_state;
 
     int         haptic_pulses_left;
     bool        haptic_on;
