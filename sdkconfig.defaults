@@ -39,8 +39,7 @@ CONFIG_ESP_HTTPS_SERVER_ENABLE=y
 CONFIG_ESP_TLS_SERVER_CERT_SELECT_HOOK=y
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=8192
 CONFIG_HTTPD_MAX_URI_LEN=512
-# 4-player co-op keeps 17 sockets open; the controllers' HTTPS server can hold 10
-# connections and the web UI's HTTP server 7, so 17 + 10 + 7 = 34, plus headroom.
+# 4-player co-op: 17 fixed sockets + 10 HTTPS + 7 HTTP connections = 34
 CONFIG_LWIP_MAX_SOCKETS=40
 CONFIG_LWIP_MAX_ACTIVE_TCP=24
 CONFIG_MBEDTLS_SHA1_C=y
