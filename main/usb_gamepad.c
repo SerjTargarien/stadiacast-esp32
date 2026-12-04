@@ -18,6 +18,7 @@
 #include "class/hid/hid_device.h"
 #include "device/usbd_pvt.h"
 #include "usb_audio.h"
+#include "usb_ctrl.h"
 #include "usb_modes_extra.h"
 
 #define TAG "USB-STADIA"
@@ -431,6 +432,9 @@ uint8_t const *tud_descriptor_bos_cb(void) {
 }
 
 bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const *request) {
+    if (request->bRequest >= USB_CTRL_REQ_FIRST && request->bRequest <= USB_CTRL_REQ_LAST) {
+        return usb_ctrl_xfer_cb(rhport, stage, request);
+    }
     if (stage != CONTROL_STAGE_SETUP) return true;
     if (s_mode == USB_GAMEPAD_MODE_XINPUT &&
         request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&

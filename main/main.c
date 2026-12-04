@@ -16,6 +16,7 @@
 #include "ota_updater.h"
 #include "stadia_signaling.h"
 #include "stadia_transport.h"
+#include "usb_ctrl.h"
 #include "usb_gamepad.h"
 #include "wifi_ap.h"
 
@@ -97,6 +98,7 @@ void app_main(void) {
     net_services_init();
     https_boot_init();
     usb_gamepad_set_rumble_slot_cb(stadia_transport_set_rumble_slot);
+    usb_ctrl_init();
     usb_gamepad_init(stadia_transport_set_rumble);
 
     /* Confirm OTA image is healthy once Wi-Fi SoftAP, Web UI/OTA, and USB are up */
