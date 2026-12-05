@@ -24,7 +24,7 @@ bool stadia_transport_is_slot_ready(int slot);
 bool stadia_transport_is_slot_game_ready(int slot);
 int  stadia_transport_get_battery_pct(void);
 int  stadia_transport_get_slot_battery_pct(int slot);
-/* 0 unknown (no controller), 1 on battery, 2 charging, 3 presumed fully charged. */
+/* 0 unknown (no controller), 1 on battery, 2 charging, 3 fully charged. */
 int  stadia_transport_get_slot_charge_state(int slot);
 uint32_t stadia_transport_get_slot_peer_ip(int slot);
 bool stadia_transport_is_headset_plugged(void);
