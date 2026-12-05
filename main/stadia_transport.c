@@ -1040,7 +1040,7 @@ static void handle_battery_float(stadia_player_t *P, float raw, const char *src)
 }
 
 /* Field 11 of the controller state reply (at connect) and notification 11
- * (on change): 1 on battery, 2 charging, 3 presumed fully charged. */
+ * (on change): 1 on battery, 2 charging, 3 fully charged. */
 static void handle_charge_state(stadia_player_t *P, uint32_t v) {
     if (v < 1 || v > 3 || v == P->charge_state) return;
     P->charge_state = (uint8_t)v;
