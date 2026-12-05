@@ -51,7 +51,7 @@ def control(fd, rtype, req, value, index, data_or_len):
 
 
 def get(fd, req):
-    return control(fd, 0xC0, req, MARKER, 0, 64)
+    return control(fd, 0xC0, req, MARKER, 0, 255)
 
 
 def send(fd, req, ident, value):
@@ -77,7 +77,8 @@ def parse_info(b):
     if len(b) < 36 or b[:4] != b"SDNG":
         raise ValueError("bad INFO: %r" % b)
     return {"proto": b[4], "len": b[5], "id": b[6:12].hex(":"),
-            "version": b[12:36].split(b"\0")[0].decode(errors="replace")}
+            "version": b[12:36].split(b"\0")[0].decode(errors="replace"),
+            "ssid": b[40:72].split(b"\0")[0].decode(errors="replace") if len(b) >= 72 else ""}
 
 
 def parse_status(b):
@@ -136,7 +137,9 @@ def selftest(fd):
         ok &= good
         print("%-52s %s" % (name, "OK" if good else "FAIL"))
 
-    check("INFO answers", parse_info(get(fd, GET_INFO))["proto"] == 1)
+    info = parse_info(get(fd, GET_INFO))
+    check("INFO answers", info["proto"] == 1)
+    check("INFO has the Wi-Fi name (%s)" % (info["ssid"] or "missing"), info["len"] >= 72 and info["ssid"] != "")
     st = parse_status(get(fd, GET_STATUS))
     check("STATUS answers", True)
     check("GET without marker is refused", refused(lambda: control(fd, 0xC0, GET_STATUS, 0, 0, 64)))
@@ -199,7 +202,8 @@ def main():
             fd = os.open(path, os.O_RDWR)
             try:
                 info = parse_info(get(fd, GET_INFO))
-                print("%s %s  dongle %s  v%s  protocol %d" % (path, vp, info["id"], info["version"], info["proto"]))
+                print("%s %s  dongle %s (%s)  v%s  protocol %d" % (
+                    path, vp, info["ssid"] or "?", info["id"], info["version"], info["proto"]))
                 print(fmt_status(parse_status(get(fd, GET_STATUS))))
             except OSError as e:
                 print("%s %s  no answer (%s): firmware without the protocol, or a real controller" % (path, vp, e.strerror))

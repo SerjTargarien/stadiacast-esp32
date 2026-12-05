@@ -24,8 +24,9 @@
  *   0x40 0xA2 SET         wIndex setting ID, data u16 value
  *   0x40 0xA3 ACTION      wIndex action ID,  data u16 argument
  *
- * INFO (40 bytes): "SDNG", u8 protocol version, u8 length, u8[6] MAC,
- *   char[24] firmware version, u8[4] reserved.
+ * INFO (72 bytes): "SDNG", u8 protocol version, u8 length, u8[6] MAC,
+ *   char[24] firmware version, u8[4] reserved, char[32] dongle Wi-Fi name
+ *   (SSID). Strings are NUL-padded. Request at least 72 bytes.
  * STATUS (28 bytes): u8 length, u8 USB mode, u8 players, u8 flags (bit 0 mic
  *   muted, bit 1 auto-pair, bit 2 headset on P1, bit 3 home Wi-Fi saved),
  *   u16 mic gain q8, u16 stick deadzone, u8 TX power quarter-dBm, u8 Wi-Fi
@@ -43,7 +44,7 @@
 #define TAG             "usb_ctrl"
 #define MARKER          0x5344
 #define PROTO_VERSION   1
-#define INFO_LEN        40
+#define INFO_LEN        72
 #define STATUS_LEN      28
 #define REFRESH_MS      1000
 #define WORKER_IDLE_US  (15 * 1000000LL)
@@ -258,6 +259,9 @@ void usb_ctrl_init(void) {
     (void)esp_efuse_mac_get_default(&s_info[6]);
     const esp_app_desc_t *app = esp_app_get_description();
     memcpy(&s_info[12], app->version, strnlen(app->version, 23)); /* NUL-padded */
+    char ssid[33];
+    wifi_ap_get_config(ssid, sizeof(ssid), NULL);
+    memcpy(&s_info[40], ssid, strnlen(ssid, 32));
 
     for (int i = 0; i < USB_MAX_PLAYERS; i++) s_rssi[i] = -127;
     s_home_wifi = read_home_wifi();
